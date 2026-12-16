@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>画册空间 · 订阅方案</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f7f7f2; font: 15px "Microsoft YaHei", sans-serif; color: #20312f }
+  main { width: min(900px, 100%); padding: 0 48px }
+  header, nav, section, .price, .billing { display: flex; align-items: center }
+  header { height: 80px; justify-content: space-between; border-bottom: 1px solid #d9ded9 }
+  strong { font-size: 19px; letter-spacing: 1px }
+  strong::before { content: ""; display: inline-block; vertical-align: -3px; width: 22px; height: 24px;
+    border-radius: 12px 0; background: #197460; box-shadow: 6px 0 #b8d84e; margin-right: 16px }
+  nav { gap: 30px; font-size: 14px; color: #56706c }
+  h1 { width: fit-content; font-size: 38px; letter-spacing: -1px; margin: 44px 0 12px }
+  p { margin: 0; color: #63736f; line-height: 1.6 }
+  .billing { justify-content: space-between; gap: 20px; margin-bottom: 38px }
+  .billing div { background: #e4e9e3; border-radius: 28px; padding: 9px 16px; font-size: 13px }
+  .billing b { background: #fff; border-radius: 24px; padding: 6px 16px; margin: 0 -12px 0 16px }
+  section { gap: 16px; align-items: stretch }
+  article { border: 1px solid #d9ded9; padding: 24px; background: white; border-radius: 18px;
+    flex: 1; position: relative }
+  h2 { margin: 0 0 9px; font-size: 20px }
+  article p { font-size: 13px }
+  #studio { background: #10483f; color: #fff; border-color: #10483f }
+  #studio p, #studio small { color: #c2dad2 }
+  .badge { position: absolute; top: 26px; right: 24px; background: #d9fb80; padding: 4px 11px;
+    color: #163c31; border-radius: 16px; font-size: 12px; pointer-events: none }
+  .price { width: fit-content; font: bold 44px/1 Arial; margin: 32px 0 26px; gap: 9px; align-items: baseline }
+  small { font: 13px "Microsoft YaHei"; color: #61736e }
+  button { font: bold 15px "Microsoft YaHei"; width: 100%; padding: 12px; border-radius: 9px;
+    background: none; color: #174f42; border: 1px solid #9fb8af }
+  #studio button { background: #d9fb80; border-color: transparent }
+  ul { margin: 22px 0 0; list-style: none; padding: 16px 0 0; border-top: 1px solid #8da8a244 }
+  li { font-size: 14px; padding: 8px 0 }
+  li::before { content: "✓"; margin-right: 10px }
+  footer { display: flex; justify-content: space-between; color: #63736f; margin-top: 30px; font-size: 14px }
+</style>
+<main>
+  <header><strong>画册空间</strong><nav>作品集　 灵感社区　 <b>订阅方案</b>　 登录</nav></header>
+  <h1 id="hero">选择你的创作空间</h1>
+  <div class="billing"><p>随时升级或取消订阅，所有方案都支持高清原图。</p><div>按月付费<b>按年付费</b></div></div>
+  <section>
+    <article>
+      <h2>个人版</h2><p>记录日常灵感</p>
+      <div class="price">¥0<small>/ 月</small></div>
+      <button>免费创建</button>
+      <ul><li>5 GB 云端存储</li><li>3 本公开画册</li><li>基础排版模板</li></ul>
+    </article>
+    <article id="studio">
+      <h2>专业版</h2><span class="badge">热门</span><p>面向独立设计师和摄影师</p>
+      <div class="price" id="price">¥29<small>/ 月</small></div>
+      <button id="subscribe">立即订阅</button>
+      <ul><li>200 GB 云端存储</li><li>不限画册数量</li><li>自定义域名和封面</li><li>访客数据分析</li></ul>
+    </article>
+    <article>
+      <h2>团队版</h2><p>多人协作与客户交付</p>
+      <div class="price">¥89<small>/ 月</small></div>
+      <button>联系团队</button>
+      <ul><li>1 TB 共享存储</li><li>专业版全部功能</li><li>最多 10 位协作者</li><li>批量导出原图</li></ul>
+    </article>
+  </section>
+  <footer><span>所有价格均为人民币，按年一次性结算。</span><b>查看完整功能对比 ↗</b></footer>
+</main>
+</html>

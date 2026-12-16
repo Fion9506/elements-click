@@ -1,0 +1,9 @@
+/tmp/test-runs/
+node_modules/
+*.zip
+*.crx
+*.pem
+.env
+.env.*
+.DS_Store
+Thumbs.db

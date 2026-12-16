@@ -1,0 +1,22 @@
+{
+  "extName": {
+    "message": "Elements Click - Webpage Element Annotator for AI",
+    "description": "Extension name shown in Chrome Web Store and Chrome extensions page"
+  },
+  "extShortName": {
+    "message": "ElemClick",
+    "description": "Short name (max 12 characters)"
+  },
+  "extDescription": {
+    "message": "Click webpage elements to annotate, extract precise locators, and copy structured prompts for AI. Free, open-source & local-only.",
+    "description": "Short description (max 132 characters)"
+  },
+  "actionTitle": {
+    "message": "Elements Click: Annotate webpage elements & copy for AI (Alt+Shift+E)",
+    "description": "Toolbar icon tooltip"
+  },
+  "commandToggleDesc": {
+    "message": "Toggle Elements Click annotation panel",
+    "description": "Keyboard shortcut description"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "extName": {
+    "message": "元点 Elements Click - 网页元素点选与 AI 提示词工具",
+    "description": "Extension name shown in Chrome Web Store and Chrome extensions page"
+  },
+  "extShortName": {
+    "message": "元点",
+    "description": "Short name (max 12 characters)"
+  },
+  "extDescription": {
+    "message": "点选网页元素写意见，自动提取精准定位与正文，套用固定 Prompt 一键复制给 AI 改前端或提取信息。纯免费开源，支持中英文与本地 HTML。",
+    "description": "Short description (max 132 characters)"
+  },
+  "actionTitle": {
+    "message": "元点 (Elements Click)：点选网页元素并一键复制给 AI (Alt+Shift+E)",
+    "description": "Toolbar icon tooltip"
+  },
+  "commandToggleDesc": {
+    "message": "开启或关闭「元点」网页元素批注面板",
+    "description": "Keyboard shortcut description"
+  }
+}
