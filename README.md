@@ -152,50 +152,7 @@
 └── AGENTS.md / README.md / README.en.md / PRIVACY.md / CHROMEWEBSTORE.md / CHANGELOG.md / CONTRIBUTING.md / SECURITY.md / LICENSE
 ```
 
----
-
-## 已知边界说明
-
-- **运行范围**：仅在用户主动激活的顶层网页生效，不支持浏览器内置保护页（`chrome://`、Chrome 商店等）、跨源 `iframe` 与封闭 Shadow DOM（`mode: 'closed'`）。若宿主网页在激活扩展前已在 `window` 捕获阶段调用 `stopImmediatePropagation()` 抢占键盘事件，可直接使用面板按钮操作。
-- **框架组件线索**：来自开发态页面运行时公开元数据；生产压缩构建会自动过滤混淆短名，无调试信息时组件字段可为空，请结合 CSS 选择器与源码核实。
-
----
-
-## 本地测试与可复现打包
-
-测试仅使用 Node 内置模块（推荐 Node 22+），扩展本身运行零依赖：
-
-```powershell
-# 1. 语法检查
-Get-ChildItem background/*.js, content/*.js, tests/*.js, tests/*.mjs | ForEach-Object {
-  node --check $_.FullName; if ($LASTEXITCODE) { throw $_.Name }
-}
-
-# 2. 18 项自动化单元测试
-node --test tests/elements-click.test.js
-
-# 3. 真实 Chrome 端到端回归测试
-$env:PAGEAI_CHROME = "C:\path\to\chrome.exe"
-node tests/browser.mjs
-```
-
-### 打包 Chrome 商店发布 ZIP（仅 14 个运行时文件）
-
-```powershell
-$stage = "tmp/test-runs/release-stage"
-$zip = "tmp/test-runs/ElementsClick-1.0.0.zip"
-Remove-Item -Recurse -Force $stage, $zip -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force "$stage/_locales/zh_CN", "$stage/_locales/en", "$stage/background", "$stage/content", "$stage/icons" | Out-Null
-Copy-Item manifest.json "$stage/"
-Copy-Item _locales/zh_CN/messages.json "$stage/_locales/zh_CN/"
-Copy-Item _locales/en/messages.json "$stage/_locales/en/"
-Copy-Item background/service-worker.js "$stage/background/"
-Copy-Item content/*.js "$stage/content/"
-Copy-Item icons/icon-16.png, icons/icon-48.png, icons/icon-128.png "$stage/icons/"
-Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
-Get-FileHash $zip -Algorithm SHA256
-```
-
+-
 ---
 
 ## English Overview
