@@ -49,12 +49,15 @@ flowchart LR
 
 | 路径 | 用途 |
 | :--- | :--- |
-| `AGENTS.md` | Agent 专属精简索引入口（仅作索引）。 |
+| `AGENTS.md` | Agent 专属精简入口与四步渐进披露路由。 |
 | `README.md` / `README.en.md` | GitHub 中英双语开源主页介绍（4 图预览、实测数据、安装与打包）。 |
 | `docs/REQUIREMENTS.md` | 产品需求说明与非目标边界。 |
 | `docs/ARCHITECTURE.md` | 本文档（系统架构、目录职责与开发流程）。 |
 | `docs/RULES.md` | 工程硬性规范与安全/隐私红线。 |
 | `docs/DATA-CONTRACTS.md` | 存储键、对象 Schema、消息协议与导出格式契约。 |
+| `docs/CONSUMER-CONTRACT.md` | 面向后续依赖项目的稳定消费面、跨目录只读隔离与反哺门禁。 |
+| `docs/VERIFICATION.md` | 权威验证与 14 文件打包命令（`EX-1`~`EX-5`）、副作用、测试分层与 EV 回执模板。 |
+| `docs/WORKFLOWS.md` | `self-dev-sop`、`self-fulltest-sop`、任务自检与跨会话交接规范。 |
 | `docs/RELEASE-PLAN.md` | 版本发布计划、阶段验收证据与上线检查表。 |
 | `docs/GUIDE.md` | 面向终端用户的图文使用教程与 AI 实战工作流。 |
 | `CHROMEWEBSTORE.md` | Chrome Web Store 中英双语 Listing、权限声明、Privacy Practices 与 6 步发布指南。 |
@@ -62,8 +65,10 @@ flowchart LR
 | `CONTRIBUTING.md` / `CHANGELOG.md` / `LICENSE` | 贡献指南、变更日志与 MIT 协议。 |
 | `store-assets/screenshot-*.png` | 4 张 `1280×800` 24-bit RGB 无透明通道商店与 README 实拍截图。 |
 | `tests/elements-click.test.js` | 18 项 Node 内置测试框架单元测试（零外部依赖）。 |
-| `tests/browser.mjs` / `tests/fixture.html` / `tests/pricing.html` | 基于真实 Chrome 148 CDP 的端到端回归测试套件。 |
-| `tmp/test-runs/`（已 `.gitignore`） | 本地测试配置、审查报告、120 次盲测原始数据与候选发布 ZIP 包。 |
+| `tests/context-lint.mjs` | 零依赖只读静态检查（Markdown 相对链接、公开文件无本机路径/密钥泄露、14 文件白名单一致性）。 |
+| `tests/browser.mjs` / `tests/fixture.html` / `tests/pricing.html` | 基于真实 Chrome CDP 的端到端回归测试套件。 |
+| `.context-local/`（已 `.gitignore`） | 本机唯一活跃任务账本（`current-task.md`）、历史交接与验证回执归档（严禁提交 Git）。 |
+| `tmp/test-runs/`（已 `.gitignore`） | 本地测试隔离运行根、审查报告、120 次盲测原始数据与候选发布 ZIP 包。 |
 
 ---
 
@@ -77,20 +82,7 @@ flowchart LR
 
 ---
 
-## 4. 本地开发与验证命令（Windows PowerShell 5.1）
-
-```powershell
-# 1. 全量语法检查
-Get-ChildItem background/*.js, content/*.js, tests/*.js, tests/*.mjs | ForEach-Object {
-  node --check $_.FullName; if ($LASTEXITCODE) { throw $_.Name }
-}
-
-# 2. 运行 18 项单元测试
-node --test tests/elements-click.test.js
-
-# 3. 运行真实 Chrome 端到端回归测试
-$env:PAGEAI_CHROME = "C:\path\to\chrome.exe"
-node tests/browser.mjs
-```
+## 4. 本地开发与验证入口
 
 - 修改 `background/` 或 `content/` 后，在 `chrome://extensions/` 点击「元点」卡片的重新加载图标，并刷新测试页面即可生效，无需任何构建编译步骤。
+- 全量验证与 14 文件打包的唯一权威命令（`EX-1`~`EX-5`）、副作用边界、风险分级升级矩阵与 EV 回执模板请统一查阅 **[`docs/VERIFICATION.md`](./VERIFICATION.md)**；开发与全量验收流程见 **[`docs/WORKFLOWS.md`](./WORKFLOWS.md)**。

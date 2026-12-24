@@ -1,4 +1,6 @@
 /tmp/test-runs/
+/.context-local/
+/context-engineer-interview/
 node_modules/
 *.zip
 *.crx

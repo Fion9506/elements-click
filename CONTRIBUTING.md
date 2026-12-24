@@ -19,29 +19,17 @@ Thank you for your interest in contributing to **元点 (Elements Click)** — a
 
 ## Running Tests Before Submitting a PR
 
-All tests use Node's built-in test runner (Node 22+ recommended) with zero npm dependencies:
+All tests and static checks use Node's built-in modules (Node 22+ recommended) with zero npm dependencies. The authoritative command definitions (`EX-1`–`EX-5`), side-effect boundaries, risk-based escalation matrix, and 14-file ZIP packaging steps live in **[`docs/VERIFICATION.md`](./docs/VERIFICATION.md)**.
 
-```powershell
-# 1. Syntax check all JS/MJS files
-Get-ChildItem background/*.js, content/*.js, tests/*.js, tests/*.mjs | ForEach-Object {
-  node --check $_.FullName
-  if ($LASTEXITCODE) { throw $_.Name }
-}
+At minimum for code changes, run syntax checks (`EX-1`), context/whitelist lint (`node tests/context-lint.mjs`), unit tests (`node --test tests/elements-click.test.js`), and — for UI, interaction, storage, download, or injection changes — the isolated Chrome end-to-end suite (`EX-4`).
 
-# 2. Run 18 unit tests (must pass 100%)
-node --test tests/elements-click.test.js
-
-# 3. Run Chrome end-to-end regression suite
-$env:PAGEAI_CHROME = "C:\path\to\chrome.exe"
-node tests/browser.mjs
-```
-
-> Keep all temporary test runs, browser profiles, and screenshots inside `tmp/test-runs/` (`.gitignore`d) and never commit generated ZIPs or browser profiles.
+> Keep all temporary test runs, browser profiles, and screenshots inside `tmp/test-runs/` and personal task notes inside `.context-local/` (both `.gitignore`d); never commit generated ZIPs, browser profiles, or local absolute paths.
 
 ## Pull Request Checklist
 
 - [ ] No new permissions, external dependencies, or `navigator.locks` introduced.
 - [ ] `_locales/` and `content/i18n.js` `zh`/`en` keys match 1:1 (verified by `tests/elements-click.test.js`).
 - [ ] Privacy/security boundaries preserved (URL redaction, sensitive DOM exclusion, path-traversal sanitization, no exposed `chrome.runtime.id`).
-- [ ] All unit tests (`tests/elements-click.test.js`) and browser regression tests (`tests/browser.mjs`) pass.
-- [ ] Documentation (`README.md`, `docs/GUIDE.md`, `PRIVACY.md`, `CHANGELOG.md`) updated if user-facing behavior changed.
+- [ ] `node tests/context-lint.mjs` passes (no broken relative links, no leaked local paths, 14-file runtime whitelist intact).
+- [ ] All unit tests (`tests/elements-click.test.js`) and required browser regression tests (`tests/browser.mjs`) pass.
+- [ ] Documentation (`README.md`, `docs/GUIDE.md`, `docs/DATA-CONTRACTS.md`, `docs/CONSUMER-CONTRACT.md`, `PRIVACY.md`, `CHANGELOG.md`) updated if user-facing or downstream contract behavior changed.

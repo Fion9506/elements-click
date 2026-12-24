@@ -3,7 +3,7 @@
 - **产品名称**：元点 · Elements Click（短名 `元点` / `ElemClick`）
 - **发布版本**：`v1.0.0`（纯免费开源 · MIT License）
 - **目标渠道**：GitHub 公开开源仓库 + Chrome Web Store（全球公开、免费）
-- **当前发布判定**：**`CONDITIONAL GO`（技术侧 100% 就绪；待开发者完成 4 项外部身份与商店人工提交流程）**
+- **当前发布判定**：**`IN REVIEW / STAGE 4 PARTIAL`（技术侧 100% 就绪；`v1.0.0` 已推送公开仓库 `ed14c17` 并打标签，Chrome Web Store 过审状态待开发者外部核实）**
 
 ---
 
@@ -36,8 +36,9 @@
 
 ## 3. 发布包规格（14 个运行时文件白名单）
 
-- **最新候选包**：`tmp/test-runs/phase2-release-audit/ElementsClick-1.0.0.zip`（`91,658 bytes`）
+- **最新验收候选包**：`tmp/test-runs/phase2-release-audit/ElementsClick-1.0.0.zip`（`91,658 bytes`）
 - **SHA-256**：`93D0C36E8FC976169577544AEA95E9D5308CECB55CA932D50502B34580C6FE37`
+- **权威可复现打包与校验命令**：见 [`docs/VERIFICATION.md`](./VERIFICATION.md) `EX-5`（任意新打候选包须以 EV 回执绑定对应 `HEAD` 与 SHA-256，不以文件名代替候选身份）。
 - **白名单清单（`manifest.json` 位于 ZIP 根目录）**：
   - `manifest.json`
   - `_locales/zh_CN/messages.json`、`_locales/en/messages.json`
@@ -53,10 +54,9 @@
 - [x] 技术代码、测试、安全隐私、商店截图（`store-assets/screenshot-{1,2,3,4}-*.png`）与发布包全部验收通过
 - [x] 查重确认 `元点` / `Elements Click` 在 Chrome Web Store 与 GitHub 无直接竞品重名
 - [x] `README.md`、`README.en.md`、`docs/GUIDE.md`、`CHROMEWEBSTORE.md`、`PRIVACY.md`、`SECURITY.md`、`CONTRIBUTING.md`、`CHANGELOG.md`、`LICENSE` 与 `AGENTS.md` 索引落档完成，开发者真实信息（`Fion` / `Fion9506` / `chenhaofengCHF@163.com`）已就位
-- [ ] **步骤 1（GitHub）**：在 `https://github.com/Fion9506` 创建公开仓库 `elements-click` 并推送 `main` 分支（本地已完成首次 commit 与 `origin` 绑定）。
-- [ ] **步骤 2（验证隐私政策链接）**：无痕窗口确认 `https://github.com/Fion9506/elements-click/blob/main/PRIVACY.md` 公开可访问。
-- [ ] **步骤 3（Chrome 开发者后台）**：登录 [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole)（首次需一次性 \$5 注册费并验证邮箱），新建条目上传 `ElementsClick-1.0.0.zip` 与 `store-assets/` 下 4 张 `1280×800` 截图。
-- [ ] **步骤 4（填写合规信息并提交）**：按 `CHROMEWEBSTORE.md` 粘贴中英文描述、4 项权限 Justification、勾选 **Website content** + **Web history** + 三项 **Limited Use**、声明 **No remote code**，提交审核（通常 1–3 个工作日）。
+- [x] **步骤 1（GitHub）**：已在 `https://github.com/Fion9506/elements-click` 推送 `main`（根提交 `ed14c17`）与标签 `v1.0.0`（本机 `origin/main` 与 `refs/tags/v1.0.0` 已核验同步）。
+- [ ] **步骤 2（验证隐私政策链接）**：无痕窗口确认 `https://github.com/Fion9506/elements-click/blob/main/PRIVACY.md` 公开可访问（本仓库离线核查未发起网络请求，留待外部人工确认）。
+- [ ] **步骤 3–4（Chrome Web Store 提交与审核结果确认）**：按 `CHROMEWEBSTORE.md` 上传 14 文件 ZIP 与 4 张截图并确认审核通过上线（本地历史记录显示已进入首次提审，尚未核验线上过审状态）。
 
 ---
 
