@@ -47,7 +47,7 @@
 | **架构与目录职责** | [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | 模块架构流图、14 运行时文件职责与完整生命周期 |
 | **数据与通信契约** | [`docs/DATA-CONTRACTS.md`](./docs/DATA-CONTRACTS.md) | 存储键、`Settings`/`Note` 白名单、备份、SW 消息、探针与导出协议 |
 | **发布计划与留痕** | [`docs/RELEASE-PLAN.md`](./docs/RELEASE-PLAN.md) | Phase 1–4 里程碑、验收证据、14 文件 ZIP 规格与维护计划 |
-| **开源与合规文档** | [`README.md`](./README.md) · [`README.en.md`](./README.en.md) · [`docs/GUIDE.md`](./docs/GUIDE.md) · [`CHROMEWEBSTORE.md`](./CHROMEWEBSTORE.md) · [`PRIVACY.md`](./PRIVACY.md) · [`SECURITY.md`](./SECURITY.md) · [`CONTRIBUTING.md`](./CONTRIBUTING.md) · [`CHANGELOG.md`](./CHANGELOG.md) | 开源主页、教程、商店上架材料、隐私安全与贡献指南 |
+| **开源与合规文档** | [`README_CN.md`](./README_CN.md) · [`README.en.md`](./README.en.md) · [`docs/GUIDE.md`](./docs/GUIDE.md) · [`CHROMEWEBSTORE.md`](./CHROMEWEBSTORE.md) · [`PRIVACY.md`](./PRIVACY.md) · [`SECURITY.md`](./SECURITY.md) · [`CONTRIBUTING.md`](./CONTRIBUTING.md) · [`CHANGELOG.md`](./CHANGELOG.md) | 开源主页、教程、商店上架材料、隐私安全与贡献指南 |
 | **运行时源码（14 文件）** | `manifest.json` · `_locales/{zh_CN,en}/messages.json` · `background/service-worker.js` · `content/{i18n,storage,locator,framework-probe,prompt-builder,ui-styles,app}.js` · `icons/icon-{16,48,128}.png` | Chrome 扩展完整运行时与发布 ZIP 白名单 |
 | **测试与静态检查** | `tests/elements-click.test.js` · `tests/browser.mjs` · `tests/context-lint.mjs` | 18 项单元测试 + Chrome 端到端回归 + 只读上下文/白名单静态检查 |
 

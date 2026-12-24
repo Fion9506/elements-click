@@ -1,6 +1,6 @@
 # Elements Click · 元点
 
-[简体中文](./README.md) · **English**
+[简体中文](./README_CN.md) · **English**
 
 **Click webpage elements to annotate → Extract precise locators & context → Apply a fixed Prompt and copy for AI in one click**
 
@@ -12,7 +12,7 @@
 > **Elements Click (元点)** is a **100% free, MIT open-source, zero-backend, stateless-first** Chrome extension.  
 > Built specifically for **AI-assisted frontend editing** and **structured webpage information extraction**: no manual screenshots, no hand-written CSS selectors, and no dumping full page source into an LLM—just click an element to generate a high-signal Markdown prompt that leads AI straight to the right source file.
 
-[中文主文档](./README.md) · [User Guide (ZH)](./docs/GUIDE.md) · [Privacy Policy](./PRIVACY.md) · [Chrome Web Store Listing](./CHROMEWEBSTORE.md) · [Changelog](./CHANGELOG.md) · [Contributing](./CONTRIBUTING.md)
+[中文主文档](./README_CN.md) · [User Guide (ZH)](./docs/GUIDE.md) · [Privacy Policy](./PRIVACY.md) · [Chrome Web Store Listing](./CHROMEWEBSTORE.md) · [Changelog](./CHANGELOG.md) · [Contributing](./CONTRIBUTING.md)
 
 ---
 
