@@ -1,6 +1,6 @@
 # Chrome Web Store 上架资料与发布指南 — 元点 (Elements Click)
 
-> Last Updated: 2026-12-16 · Version `1.0.0` · 100% Free & Open Source (MIT)
+> Last Updated: 2026-12-24 · Version `1.0.1` · 100% Free & Open Source (MIT)
 
 本文档包含两部分：
 1. **商店填写内容**（可直接复制粘贴至 Chrome Developer Dashboard，已与 `_locales/zh_CN/messages.json` 和 `_locales/en/messages.json` 严格对齐）
@@ -152,7 +152,7 @@ Support & Source Code:
 2. **注册 Chrome Web Store 开发者账号**：
    - 访问 [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole)，使用 Google 账号登录，支付一次性 \$5 注册费并验证联系邮箱。
 3. **上传扩展发布包（14 个运行时文件白名单）**：
-   - 点击 **New Item**，上传 `ElementsClick-1.0.0.zip`（确认解压后根目录直接包含 `manifest.json`，仅含 `manifest.json`、`_locales/`、`background/`、`content/`、`icons/`，不含 `AGENTS.md`、`store-assets/`、`docs/`、`tests/`、`tmp/`、Markdown 文档）。
+   - 点击 **New Item**（或已有条目内点击 **Package → Upload new package**），上传 `ElementsClick-1.0.1.zip`（确认解压后根目录直接包含 `manifest.json`，仅含 `manifest.json`、`_locales/`、`background/`、`content/`、`icons/`，不含 `AGENTS.md`、`store-assets/`、`docs/`、`tests/`、`tmp/`、Markdown 文档）。
 4. **填写 Store Listing 与多语言**：
    - 在 **Store listing** 页核对主语言 `Chinese (Simplified)` 的简介与详细说明，点击 **Add language → English** 粘贴上方英文描述。
    - 分类选择 **Developer Tools**，上传 `store-assets/screenshot-1-annotate.png`、`screenshot-2-prompt-editor.png`、`screenshot-3-bilingual-en.png`、`screenshot-4-floating-inline.png`。
@@ -168,4 +168,5 @@ Support & Source Code:
 
 | Version | Date | Changes | Status |
 | :--- | :--- | :--- | :--- |
-| 1.0.0 | 2026-12-16 | 首个纯免费开源发布版（元点 / Elements Click）：零侵入按需挂载、无状态内存会话默认与 1/7/30 天自动清理、自定义 `.md` 导出目录与另存为、左右停靠与侧边收起拉手、收起态就近悬浮输入框、HTML PPT 方向键透传、`Ctrl+E` 可自定义精细/整块快捷键、精准唯一选择器与框架组件调用链线索、原生弹窗兼容、固定 Prompt 安全编辑器与 `_locales` 中英文原生适配。 | Release Ready |
+| 1.0.1 | 2026-12-24 | 修复在现代前端弹窗（如 Radix UI / shadcn/ui、MUI、Ant Design 等焦点锁定弹窗）内点击元素后无法在批注框打字的问题，同时防止弹窗被误关闭、支持弹窗打开状态下顺畅滚动批注列表、完整保留原网页输入框失焦保存行为，并确保 `Ctrl+Enter` 快捷保存始终可靠。 | Release Ready |
+| 1.0.0 | 2026-12-16 | 首个纯免费开源发布版（元点 / Elements Click）：零侵入按需挂载、无状态内存会话默认与 1/7/30 天自动清理、自定义 `.md` 导出目录与另存为、左右停靠与侧边收起拉手、收起态就近悬浮输入框、HTML PPT 方向键透传、`Ctrl+E` 可自定义精细/整块快捷键、精准唯一选择器与框架组件调用链线索、原生弹窗兼容、固定 Prompt 安全编辑器与 `_locales` 中英文原生适配。 | Published / Initial |

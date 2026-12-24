@@ -43,6 +43,7 @@ const proc = spawn(executable, [
   windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe']
 });
 const pending = new Map();
+const sessionContexts = new Map();
 let serial = 0;
 let buffer = '';
 const exceptions = [];
@@ -53,6 +54,15 @@ proc.stdio[4].setEncoding('utf8').on('data', (chunk) => {
   for (const message of messages) {
     const res = JSON.parse(message);
     if (res.method === 'Runtime.exceptionThrown') exceptions.push(res.params.exceptionDetails.exception?.description);
+    if (res.method === 'Runtime.executionContextCreated' && res.sessionId) {
+      let map = sessionContexts.get(res.sessionId);
+      if (!map) sessionContexts.set(res.sessionId, (map = new Map()));
+      map.set(res.params.context.id, res.params.context);
+    } else if (res.method === 'Runtime.executionContextDestroyed' && res.sessionId) {
+      sessionContexts.get(res.sessionId)?.delete(res.params.executionContextId);
+    } else if (res.method === 'Runtime.executionContextsCleared' && res.sessionId) {
+      sessionContexts.get(res.sessionId)?.clear();
+    }
     if (pending.has(res.id)) {
       pending.get(res.id)(res);
       pending.delete(res.id);
@@ -86,7 +96,7 @@ async function attach(targetId) {
     if (exceptionDetails) throw new Error(expression + ' ' + result.description);
     return result.value;
   }
-  return { js, runCommand, targetId };
+  return { js, runCommand, targetId, sessionId };
 }
 const server = createServer((req, res) => {
   res.writeHead(200, {
@@ -104,18 +114,17 @@ try {
   const sw = await attach(worker.targetId);
   console.log('file access', await sw.js('chrome.extension.isAllowedFileSchemeAccess()'));
   const url = pathToFileURL(join(root, 'tests/fixture.html')).href;
-  async function page(address = url) {
+  async function page(address = url, { autoMount = true } = {}) {
     const tabTargets = async () => (await call('Target.getTargets', {filter:[{type:'tab'}]})).targetInfos;
     const previous = new Set((await tabTargets()).map(t => t.targetId));
     const pageTargetId = (await call('Target.createTarget', {url:address})).targetId;
     const tab = await attach(pageTargetId);
     tab.targetId = pageTargetId;
+    await tab.runCommand('Page.bringToFront');
     await tab.runCommand('Emulation.setDeviceMetricsOverride', {width: 1280, height: 720, deviceScaleFactor: 1, mobile: false});
     await until(() => tab.js('!!document.querySelector("#hero")'));
     const targetId = (await tabTargets()).find(t => !previous.has(t.targetId)).targetId;
     tab.action = async () => call('Extensions.triggerAction', {id, targetId});
-    await tab.action();
-    await until(() => tab.js('!!document.querySelector("[data-pageai-host]")'));
     await tab.runCommand('DOM.enable');
     tab.bind = async () => {
       const {root: tree} = await tab.runCommand('DOM.getDocument', {pierce: true, depth: 3});
@@ -128,17 +137,95 @@ try {
         return res.result.value;
       };
     };
-    await tab.bind();
+    tab.mount = async () => {
+      await tab.action();
+      await until(() => tab.js('!!document.querySelector("[data-pageai-host]")'));
+      await tab.bind();
+    };
+    if (autoMount) await tab.mount();
     tab.click = async (selector) => tab.ui('$("' + selector + '").click()');
     tab.key = async (key, modifiers = 0, text = '') => {
       for (const type of ['keyDown','keyUp']) {
         await tab.runCommand('Input.dispatchKeyEvent', {type, key, modifiers, text:type==='keyDown'?text:''});
       }
     };
+    tab.specialKey = async (key, code, vk, modifiers = 0, { repeat = false } = {}) => {
+      await tab.runCommand('Input.dispatchKeyEvent', {type:'rawKeyDown', key, code, windowsVirtualKeyCode:vk, modifiers, isAutoRepeat:false});
+      if (repeat) {
+        await tab.runCommand('Input.dispatchKeyEvent', {type:'rawKeyDown', key, code, windowsVirtualKeyCode:vk, modifiers, isAutoRepeat:true});
+      }
+      await tab.runCommand('Input.dispatchKeyEvent', {type:'keyUp', key, code, windowsVirtualKeyCode:vk, modifiers});
+    };
+    tab.typeText = async (text) => {
+      for (const ch of text) {
+        await tab.key(ch, 0, ch);
+      }
+    };
     tab.mouse = async (selector, mode = 'click', modifiers = 0) => {
       const { x, y } = await tab.js('document.querySelector("' + selector + '").getBoundingClientRect().toJSON()');
       for (const type of mode === 'move' ? ['mouseMoved'] : ['mouseMoved','mousePressed','mouseReleased']) {
         await tab.runCommand('Input.dispatchMouseEvent', {type, x:x+8, y:y+8, button:'left', clickCount:1, modifiers});
+      }
+    };
+    tab.uiBox = async (selector) => tab.ui('$("' + selector + '").getBoundingClientRect().toJSON()');
+    tab.uiMouse = async (selector, { fracX = 0.5, fracY = 0.5, button = 'left', modifiers = 0 } = {}) => {
+      const r = await tab.uiBox(selector);
+      const x = r.left + r.width * fracX;
+      const y = r.top + r.height * fracY;
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+        await tab.runCommand('Input.dispatchMouseEvent', {type, x, y, button, clickCount:1, modifiers});
+      }
+      return { x, y };
+    };
+    tab.uiDrag = async (x1, y1, x2, y2, steps = 6) => {
+      await tab.runCommand('Input.dispatchMouseEvent', {type:'mouseMoved', x:x1, y:y1, button:'none'});
+      await tab.runCommand('Input.dispatchMouseEvent', {type:'mousePressed', x:x1, y:y1, button:'left', buttons:1, clickCount:1});
+      for (let i = 1; i <= steps; i++) {
+        const x = x1 + (x2 - x1) * (i / steps);
+        const y = y1 + (y2 - y1) * (i / steps);
+        await tab.runCommand('Input.dispatchMouseEvent', {type:'mouseMoved', x, y, button:'left', buttons:1});
+      }
+      await tab.runCommand('Input.dispatchMouseEvent', {type:'mouseReleased', x:x2, y:y2, button:'left', buttons:0, clickCount:1});
+    };
+    tab.uiWheel = async (selector, deltaY = 260) => {
+      const r = await tab.uiBox(selector);
+      await tab.runCommand('Input.dispatchMouseEvent', {
+        type:'mouseWheel', x:r.left + r.width / 2, y:r.top + r.height / 2, deltaX:0, deltaY
+      });
+    };
+    tab.uiTouch = async (selector, dy = -60) => {
+      const r = await tab.uiBox(selector);
+      const x = Math.round(r.left + r.width / 2);
+      const y = Math.round(r.top + r.height / 2);
+      await tab.runCommand('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{x, y, id:1}]});
+      await tab.runCommand('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{x, y:y + dy, id:1}]});
+      await tab.runCommand('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+    };
+    tab.checkFocus3 = async (expectedId) => {
+      assert.equal(await tab.ui('this.activeElement?.id'), expectedId, 'immediate focus');
+      await tab.js('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+      assert.equal(await tab.ui('this.activeElement?.id'), expectedId, 'cross-frame focus (2x rAF)');
+      await delay(120);
+      assert.equal(await tab.ui('this.activeElement?.id'), expectedId, 'delayed focus (120ms)');
+    };
+    tab.extContextId = () => {
+      const contexts = sessionContexts.get(tab.sessionId);
+      if (!contexts) return undefined;
+      for (const ctx of contexts.values()) {
+        if (ctx.origin === 'chrome-extension://' + id) return ctx.id;
+      }
+      return undefined;
+    };
+    tab.listenerCounts = async (expr, contextId) => {
+      const params = contextId ? { expression: expr, contextId } : { expression: expr };
+      const { result } = await tab.runCommand('Runtime.evaluate', params);
+      try {
+        const { listeners } = await tab.runCommand('DOMDebugger.getEventListeners', { objectId: result.objectId });
+        const counts = {};
+        for (const item of listeners) counts[item.type] = (counts[item.type] || 0) + 1;
+        return counts;
+      } finally {
+        if (result.objectId) await tab.runCommand('Runtime.releaseObject', { objectId: result.objectId });
       }
     };
     return tab;
@@ -521,6 +608,626 @@ try {
   await until(()=>demo.ui('getComputedStyle($("#paToast")).opacity==="0" && !$("#paToast").textContent'));
   writeFileSync(join(run,'store.png'),Buffer.from((await demo.runCommand('Page.captureScreenshot')).data,'base64'));
   console.log('1280x800 pricing fixture, two pins and active selection passed');
+
+  // === Focus-trap, Modal & Host Data Integrity Regression Suite (T1–T12) ===
+  const activeState = async () => next.js(`(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const local = await chrome.storage.local.get([storage.SETTINGS_KEY, storage.NOTES_KEY]);
+    const sessKey = 'ec_session_' + tab.id;
+    const sess = await chrome.storage.session.get(sessKey);
+    const settings = storage.normalizeSettings(local[storage.SETTINGS_KEY]);
+    return {
+      tabId: tab.id,
+      settings,
+      tabNotes: Array.isArray(sess[sessKey]) ? sess[sessKey] : []
+    };
+  })()`);
+
+  // T1: Ordinary webpage host data integrity (native blur + React 17-19 root delegated focusout)
+  {
+    const t1 = await page(url, { autoMount: false });
+    await t1.js(`(() => {
+      window.nativeBlurs = 0; window.nativeSaved = '';
+      window.reactBlurs = 0; window.reactSaved = '';
+      const wrap = document.createElement('div');
+      wrap.id = 'reactRoot';
+      wrap.style.cssText = 'position:fixed;left:20px;top:20px;z-index:10;background:#fff;padding:8px;border:1px solid #ccc;';
+      wrap.innerHTML = '<input id="nativeBlurInput" type="text" /><input id="reactBlurInput" type="text" />';
+      document.body.appendChild(wrap);
+      const ni = document.getElementById('nativeBlurInput');
+      const ri = document.getElementById('reactBlurInput');
+      ni.addEventListener('blur', () => { window.nativeBlurs++; window.nativeSaved = ni.value; });
+      wrap.addEventListener('focusout', (e) => {
+        if (e.target === ri) { window.reactBlurs++; window.reactSaved = ri.value; }
+      });
+    })()`);
+    // 1a: Opening extension (mount() focuses #paModePick) must NOT swallow host native blur
+    await t1.mouse('#nativeBlurInput');
+    await t1.typeText('draft-1');
+    await t1.mount();
+    assert.equal(await t1.js('window.nativeBlurs'), 1);
+    assert.equal(await t1.js('window.nativeSaved'), 'draft-1');
+    // 1b: React-style root delegated focusout must fire when switching focus to extension or picking an element
+    await t1.uiMouse('#paModeInteract');
+    await t1.mouse('#reactBlurInput');
+    await t1.typeText('react-1');
+    await t1.uiMouse('#paModePick');
+    assert.equal(await t1.js('window.reactBlurs'), 1);
+    assert.equal(await t1.js('window.reactSaved'), 'react-1');
+    await t1.js('(() => { const ri = document.getElementById("reactBlurInput"); ri.focus(); ri.value = "react-2"; })()');
+    await t1.mouse('#hero');
+    await t1.checkFocus3('paInput');
+    assert.equal(await t1.js('window.reactBlurs'), 2);
+    assert.equal(await t1.js('window.reactSaved'), 'react-2');
+    await call('Target.closeTarget', { targetId: t1.targetId });
+    console.log('T1 host native blur and React root focusout data integrity passed');
+  }
+
+  // T2, T3, T5, T6, T7, T8, T9, T10, T11 on a dedicated modal test tab
+  {
+    const m = await page();
+    await m.js(`(() => {
+      const dlg = document.createElement('div');
+      dlg.id = 'radixDialog';
+      dlg.setAttribute('role', 'dialog');
+      dlg.setAttribute('aria-modal', 'true');
+      dlg.style.cssText = 'position:fixed;left:40px;top:40px;width:420px;padding:16px;background:#fff;border:2px solid #2563eb;z-index:9999;pointer-events:auto;';
+      dlg.innerHTML = '<button id="radixKeep" type="button">Keep Focus</button> <button id="radixTarget" type="button">IntakeFacetChooser</button><span id="radixRemovable">temp</span>';
+      document.body.appendChild(dlg);
+      document.body.style.pointerEvents = 'none';
+      window.steals = 0;
+      window.dismissCount = 0;
+      window.blockedClicks = 0;
+      window.modalCtrl = null;
+      window.resetModal = () => {
+        if (window.modalCtrl) window.modalCtrl.abort();
+        window.modalCtrl = new AbortController();
+        window.steals = 0;
+        window.dismissCount = 0;
+        window.blockedClicks = 0;
+        dlg.hidden = false;
+        document.body.style.pointerEvents = 'none';
+        return window.modalCtrl.signal;
+      };
+    })()`);
+
+    // T2a: Isolated Radix focusout-only trap + fixture self-proof
+    await m.js(`(() => {
+      const signal = window.resetModal();
+      const dlg = document.getElementById('radixDialog');
+      const keep = document.getElementById('radixKeep');
+      document.addEventListener('focusout', (e) => {
+        if (e.relatedTarget !== null && !dlg.contains(e.relatedTarget)) {
+          window.steals++;
+          keep.focus();
+        }
+      }, { signal });
+      keep.focus();
+      document.getElementById('fixed').focus();
+    })()`);
+    assert.equal(await m.js('document.activeElement.id'), 'radixKeep', 'T2a fixture self-proof: focusout must steal focus');
+    assert.ok(await m.js('window.steals >= 1'), 'T2a fixture self-proof steal count');
+    await m.js('window.steals = 0; document.getElementById("radixKeep").focus(); void 0');
+    const beforeT2a = (await activeState()).tabNotes.length;
+    await m.mouse('#radixTarget');
+    await m.checkFocus3('paInput');
+    assert.equal(await m.js('window.steals'), 0);
+    await m.typeText('radix-focusout-ok');
+    await m.uiMouse('#paSaveBtn');
+    await until(async () => (await activeState()).tabNotes.length === beforeT2a + 1);
+    await until(() => m.ui('$("#paComposer").hidden'));
+    const savedT2a = (await activeState()).tabNotes.at(-1);
+    assert.equal(savedT2a.text, 'radix-focusout-ok');
+    assert.equal(savedT2a.sel, '#radixTarget');
+
+    // T2b: Isolated Radix focusin-only trap + fixture self-proof
+    await m.js(`(() => {
+      const signal = window.resetModal();
+      const dlg = document.getElementById('radixDialog');
+      const keep = document.getElementById('radixKeep');
+      document.addEventListener('focusin', (e) => {
+        if (!dlg.contains(e.target)) {
+          window.steals++;
+          keep.focus();
+        }
+      }, { signal });
+      keep.focus();
+      document.getElementById('fixed').focus();
+    })()`);
+    assert.equal(await m.js('document.activeElement.id'), 'radixKeep', 'T2b fixture self-proof: focusin must steal focus');
+    assert.ok(await m.js('window.steals >= 1'));
+    await m.js('window.steals = 0; document.getElementById("radixKeep").focus(); void 0');
+    const beforeT2b = (await activeState()).tabNotes.length;
+    await m.mouse('#radixTarget');
+    await m.checkFocus3('paInput');
+    assert.equal(await m.js('window.steals'), 0);
+    await m.typeText('radix-focusin-ok');
+    await m.uiMouse('#paSaveBtn');
+    await until(async () => (await activeState()).tabNotes.length === beforeT2b + 1);
+    await until(() => m.ui('$("#paComposer").hidden'));
+    assert.equal((await activeState()).tabNotes.at(-1).text, 'radix-focusin-ok');
+
+    // T2c: Combined Radix FocusScope + DismissableLayer + body { pointer-events: none }
+    const installCombinedRadix = async () => m.js(`(() => {
+      const signal = window.resetModal();
+      const dlg = document.getElementById('radixDialog');
+      const keep = document.getElementById('radixKeep');
+      document.addEventListener('focusin', (e) => {
+        if (!dlg.contains(e.target)) {
+          window.steals++;
+          window.dismissCount++;
+          dlg.hidden = true;
+          keep.focus();
+        }
+      }, { signal });
+      document.addEventListener('focusout', (e) => {
+        if (e.relatedTarget !== null && !dlg.contains(e.relatedTarget)) {
+          window.steals++;
+          keep.focus();
+        }
+      }, { signal });
+      document.addEventListener('pointerdown', (e) => {
+        if (!dlg.contains(e.target)) {
+          window.dismissCount++;
+          dlg.hidden = true;
+        }
+      }, { signal });
+      keep.focus();
+    })()`);
+    await installCombinedRadix();
+    const beforeT2c = (await activeState()).tabNotes.length;
+    await m.mouse('#radixTarget');
+    await m.checkFocus3('paInput');
+    await m.typeText('radix-combined-ok');
+    await m.uiMouse('#paSaveBtn');
+    await until(async () => (await activeState()).tabNotes.length === beforeT2c + 1);
+    await until(() => m.ui('$("#paComposer").hidden'));
+    assert.equal(await m.js('window.steals'), 0);
+    assert.equal(await m.js('window.dismissCount'), 0);
+    assert.equal(await m.js('document.getElementById("radixDialog").hidden'), false);
+    console.log('T2 isolated and combined Radix FocusScope + DismissableLayer passed');
+
+    // T3: Strict focus-trap (document capture focusin/mousedown/touchstart/click) + P0-2 Ctrl+Enter save
+    await m.js(`(() => {
+      const signal = window.resetModal();
+      const dlg = document.getElementById('radixDialog');
+      const keep = document.getElementById('radixKeep');
+      document.addEventListener('focusin', (e) => {
+        if (!dlg.contains(e.target)) {
+          window.steals++;
+          e.stopImmediatePropagation();
+          keep.focus();
+        }
+      }, { signal, capture: true });
+      document.addEventListener('mousedown', (e) => {
+        if (!dlg.contains(e.target)) e.preventDefault();
+      }, { signal, capture: true, passive: false });
+      document.addEventListener('touchstart', (e) => {
+        if (!dlg.contains(e.target)) e.preventDefault();
+      }, { signal, capture: true, passive: false });
+      document.addEventListener('click', (e) => {
+        if (!dlg.contains(e.target)) {
+          window.blockedClicks++;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      }, { signal, capture: true, passive: false });
+      keep.focus();
+    })()`);
+    // T3a: Annotation Ctrl+Enter save (with repeat guard) + honest Boundary B click check
+    const beforeT3a = (await activeState()).tabNotes.length;
+    await m.mouse('#radixTarget');
+    await m.checkFocus3('paInput');
+    await m.typeText('strict-trap-ctrl-enter');
+    // Confirm Boundary B: strict document capture click blocks mouse click on #paSaveBtn
+    await m.uiMouse('#paSaveBtn');
+    assert.ok(await m.js('window.blockedClicks >= 1'), 'T3 fixture self-proof: strict click capture blocks button');
+    assert.equal(await m.ui('$("#paComposer").hidden'), false);
+    assert.equal((await activeState()).tabNotes.length, beforeT3a);
+    // Re-focus #paInput via real mouse click (verifies mousedown preventDefault is blocked!) and save via Ctrl+Enter + repeat
+    await m.uiMouse('#paInput');
+    await m.checkFocus3('paInput');
+    await m.specialKey('Enter', 'Enter', 13, 2, { repeat: true });
+    await until(async () => (await activeState()).tabNotes.length === beforeT3a + 1);
+    await until(() => m.ui('$("#paComposer").hidden'));
+    await delay(100);
+    assert.equal((await activeState()).tabNotes.length, beforeT3a + 1, 'no duplicate save on Ctrl+Enter repeat');
+    assert.equal((await activeState()).tabNotes.at(-1).text, 'strict-trap-ctrl-enter');
+    assert.equal((await activeState()).tabNotes.at(-1).sel, '#radixTarget');
+    assert.equal(await m.js('window.steals'), 0);
+
+    // T3b: Prompt editor Ctrl+Enter save under strict focus-trap
+    // Temporarily release strict click trap only to open the editor button, then re-enable it
+    await m.js('window.modalCtrl.abort(); void 0');
+    await m.uiMouse('#paTogglePromptEditor');
+    await until(() => m.ui('!$("#paPromptEditor").hidden'));
+    await m.js(`(() => {
+      const signal = window.resetModal();
+      const dlg = document.getElementById('radixDialog');
+      const keep = document.getElementById('radixKeep');
+      document.addEventListener('focusin', (e) => {
+        if (!dlg.contains(e.target)) { window.steals++; e.stopImmediatePropagation(); keep.focus(); }
+      }, { signal, capture: true });
+      document.addEventListener('mousedown', (e) => {
+        if (!dlg.contains(e.target)) e.preventDefault();
+      }, { signal, capture: true, passive: false });
+      document.addEventListener('click', (e) => {
+        if (!dlg.contains(e.target)) { window.blockedClicks++; e.preventDefault(); e.stopImmediatePropagation(); }
+      }, { signal, capture: true, passive: false });
+      keep.focus();
+    })()`);
+    await m.uiMouse('#paPromptTextarea');
+    await m.checkFocus3('paPromptTextarea');
+    await m.typeText(' STRICT');
+    await m.specialKey('Enter', 'Enter', 13, 2, { repeat: true });
+    await until(async () => (await activeState()).settings.promptOverrides['default_frontend:zh']?.includes('STRICT'));
+    await until(() => m.ui('$("#paPromptDirtyBadge").hidden'));
+    await m.specialKey('Escape', 'Escape', 27);
+    await until(() => m.ui('$("#paPromptEditor").hidden'));
+    assert.equal(await m.js('window.steals'), 0);
+    console.log('T3 strict focus-trap and P0-2 Ctrl+Enter direct save passed');
+
+    // T5: Expanded <-> Collapsed syncComposerHost() reparenting, draft & selection preservation under Radix
+    await installCombinedRadix();
+    await m.mouse('#radixTarget');
+    await m.checkFocus3('paInput');
+    await m.typeText('hello world');
+    await m.ui('(() => { const el = $("#paInput"); el.setSelectionRange(0, 5); })()');
+    await m.uiMouse('#paBtnCollapse');
+    await until(() => m.ui('$("#paDrawer").classList.contains("is-collapsed") && $("#paComposer").classList.contains("is-floating")'));
+    await m.checkFocus3('paInput');
+    assert.equal(await m.ui('$("#paInput").value'), 'hello world');
+    assert.deepEqual(await m.ui('[$("#paInput").selectionStart, $("#paInput").selectionEnd]'), [0, 5]);
+    await m.uiMouse('#paFloatExpand');
+    await until(() => m.ui('!$("#paDrawer").classList.contains("is-collapsed") && !$("#paComposer").classList.contains("is-floating")'));
+    await m.checkFocus3('paInput');
+    assert.equal(await m.ui('$("#paInput").value'), 'hello world');
+    assert.deepEqual(await m.ui('[$("#paInput").selectionStart, $("#paInput").selectionEnd]'), [0, 5]);
+    await m.specialKey('Escape', 'Escape', 27);
+    await until(() => m.ui('$("#paComposer").hidden'));
+    await m.uiMouse('#paBtnCollapse');
+    await until(() => m.ui('$("#paDrawer").classList.contains("is-collapsed")'));
+    const beforeCollapsed = (await activeState()).tabNotes.length;
+    await m.js('document.getElementById("radixKeep").focus(); void 0');
+    await m.mouse('#radixTarget');
+    await until(() => m.ui('!$("#paComposer").hidden && $("#paComposer").classList.contains("is-floating")'));
+    await m.checkFocus3('paInput');
+    await m.typeText('collapsed-radix-note');
+    await m.specialKey('Enter', 'Enter', 13, 2);
+    await until(async () => (await activeState()).tabNotes.length === beforeCollapsed + 1);
+    assert.equal(await m.js('window.steals'), 0);
+    assert.equal(await m.js('window.dismissCount'), 0);
+    await m.uiMouse('#paCollapsedTab');
+    await until(() => m.ui('!$("#paDrawer").classList.contains("is-collapsed")'));
+    console.log('T5 expanded/collapsed reparenting, draft and selection preservation passed');
+
+    // T6: Two <textarea> native interactions (real click, caret, drag selection, replacement typing)
+    await installCombinedRadix();
+    await m.mouse('#radixTarget');
+    await m.checkFocus3('paInput');
+    await m.typeText('alpha beta');
+    const inBox = await m.uiBox('#paInput');
+    await m.uiDrag(inBox.left + 10, inBox.top + 14, inBox.left + 120, inBox.top + 14);
+    const inSel = await m.ui('[$("#paInput").selectionStart, $("#paInput").selectionEnd]');
+    assert.ok(inSel[1] > inSel[0], 'T6 #paInput real drag selection must select text: ' + JSON.stringify(inSel));
+    await m.typeText('Z');
+    assert.notEqual(await m.ui('$("#paInput").value'), 'alpha betaZ', 'T6 replacement typing replaced drag selection');
+    await m.checkFocus3('paInput');
+    await m.specialKey('Escape', 'Escape', 27);
+    await until(() => m.ui('$("#paComposer").hidden'));
+
+    await m.uiMouse('#paTogglePromptEditor');
+    await until(() => m.ui('!$("#paPromptEditor").hidden'));
+    await m.uiMouse('#paPromptTextarea', { fracX: 0.2, fracY: 0.2 });
+    await m.checkFocus3('paPromptTextarea');
+    const ptBox = await m.uiBox('#paPromptTextarea');
+    await m.uiDrag(ptBox.left + 10, ptBox.top + 14, ptBox.left + 140, ptBox.top + 14);
+    const ptSel = await m.ui('[$("#paPromptTextarea").selectionStart, $("#paPromptTextarea").selectionEnd]');
+    assert.ok(ptSel[1] > ptSel[0], 'T6 #paPromptTextarea real drag selection must select text: ' + JSON.stringify(ptSel));
+    await m.specialKey('Escape', 'Escape', 27);
+    await until(() => m.ui('$("#paPromptEditor").hidden'));
+    assert.equal(await m.js('window.dismissCount'), 0);
+    console.log('T6 both textareas real click, caret and drag selection passed');
+
+    // T7: Interact mode + <select> change + <label>-wrapped <input type="checkbox">
+    await installCombinedRadix();
+    await m.uiMouse('#paModeInteract');
+    assert.equal(await m.ui('$("#paModeInteract").getAttribute("aria-pressed")'), 'true');
+    assert.equal(await m.js('window.dismissCount'), 0);
+    const prevDetail = (await activeState()).settings.detailLevel;
+    await m.uiMouse('#paDetailSelect');
+    await m.specialKey('ArrowDown', 'ArrowDown', 40);
+    await m.specialKey('Enter', 'Enter', 13);
+    await until(async () => (await activeState()).settings.detailLevel !== prevDetail);
+    assert.equal(await m.js('window.dismissCount'), 0);
+    await m.uiMouse('#paModePick');
+    await m.mouse('#radixTarget');
+    await m.checkFocus3('paInput');
+    const prevChecked = await m.ui('$("#paIncludeStyles").checked');
+    await m.uiMouse('#paIncludeStylesText');
+    assert.equal(await m.ui('$("#paIncludeStyles").checked'), !prevChecked);
+    const beforeT7 = (await activeState()).tabNotes.length;
+    await m.uiMouse('#paInput');
+    await m.typeText('label-checkbox-note');
+    await m.uiMouse('#paSaveBtn');
+    await until(async () => (await activeState()).tabNotes.length === beforeT7 + 1);
+    assert.equal((await activeState()).tabNotes.at(-1).includeStyles, !prevChecked);
+    assert.equal(await m.js('window.dismissCount'), 0);
+    console.log('T7 interact mode, select change and label checkbox passed');
+
+    // T8: #paScopeShortcut dual paths (cross-boundary + intra-Shadow) & #paExportSubdir real blur save
+    await installCombinedRadix();
+    await m.uiMouse('#paBtnSettings');
+    await until(() => m.ui('!$("#paSettingsPanel").hidden'));
+    // Path 1: Cross-boundary focus (host modal button -> #paScopeShortcut)
+    await m.js('document.getElementById("radixKeep").focus(); void 0');
+    assert.equal(await m.js('document.activeElement.id'), 'radixKeep');
+    await m.uiMouse('#paScopeShortcut');
+    assert.equal(await m.ui('this.activeElement?.id'), 'paScopeShortcut');
+    assert.equal(await m.ui('$("#paScopeShortcut").classList.contains("is-recording")'), true);
+    await m.key('q', 1);
+    await until(async () => (await activeState()).settings.scopeShortcut === 'Alt+Q');
+    assert.equal(await m.ui('$("#paScopeShortcut").classList.contains("is-recording")'), false);
+    // Path 2: Intra-Shadow focus (#paScopeShortcutReset -> #paScopeShortcut)
+    await m.uiMouse('#paScopeShortcutReset');
+    await until(async () => (await activeState()).settings.scopeShortcut === 'Ctrl+E');
+    await m.uiMouse('#paScopeShortcut');
+    assert.equal(await m.ui('$("#paScopeShortcut").classList.contains("is-recording")'), true);
+    await m.specialKey('Escape', 'Escape', 27);
+    assert.equal(await m.ui('$("#paScopeShortcut").classList.contains("is-recording")'), false);
+    // #paExportSubdir real native blur save (no synthetic dispatchEvent)
+    await m.uiMouse('#paExportSubdir');
+    await m.specialKey('a', 'KeyA', 65, 2);
+    await m.specialKey('Backspace', 'Backspace', 8);
+    await m.typeText('ElementsClick/blur-ok');
+    await m.uiMouse('#paSettingsTitle');
+    await until(async () => (await activeState()).settings.exportSubdir === 'ElementsClick/blur-ok');
+    await m.uiMouse('#paBtnSettings');
+    await until(() => m.ui('$("#paSettingsPanel").hidden'));
+    assert.equal(await m.js('window.dismissCount'), 0);
+    console.log('T8 #paScopeShortcut dual paths and #paExportSubdir real native blur save passed');
+
+    // T9: Tab, Shift+Tab and all 6 PAGE_NAV_KEYS
+    await installCombinedRadix();
+    await m.js(`window.nav6 = [];
+      document.addEventListener('keydown', (e) => {
+        if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown'].includes(e.key)) window.nav6.push(e.key);
+      }, { signal: window.modalCtrl.signal }); void 0`);
+    await m.mouse('#radixTarget');
+    await m.checkFocus3('paInput');
+    await m.specialKey('Tab', 'Tab', 9);
+    assert.equal(await m.ui('this.activeElement?.id'), 'paIncludeStyles');
+    await m.specialKey('Tab', 'Tab', 9, 8);
+    assert.equal(await m.ui('this.activeElement?.id'), 'paInput');
+    const navSpecs = [
+      ['ArrowLeft', 'ArrowLeft', 37],
+      ['ArrowRight', 'ArrowRight', 39],
+      ['ArrowUp', 'ArrowUp', 38],
+      ['ArrowDown', 'ArrowDown', 40],
+      ['PageUp', 'PageUp', 33],
+      ['PageDown', 'PageDown', 34]
+    ];
+    for (const [k, c, vk] of navSpecs) await m.specialKey(k, c, vk);
+    assert.equal(await m.js('window.nav6.length'), 0, 'T9 editing state blocks all 6 nav keys from host');
+    await m.specialKey('Escape', 'Escape', 27);
+    await until(() => m.ui('$("#paComposer").hidden'));
+    await m.uiMouse('#paModePick');
+    for (const [k, c, vk] of navSpecs) await m.specialKey(k, c, vk);
+    assert.deepEqual(await m.js('window.nav6'), navSpecs.map(([k]) => k), 'T9 non-editing state passes all 6 nav keys');
+    console.log('T9 Tab, Shift+Tab and all 6 PAGE_NAV_KEYS passed');
+
+    // T10: Async focus-steal (setTimeout on document focusout, Radix MutationObserver, React Aria Boundary C contrast)
+    await m.js(`(() => {
+      const signal = window.resetModal();
+      const dlg = document.getElementById('radixDialog');
+      const keep = document.getElementById('radixKeep');
+      window.asyncSteals = 0;
+      window.moSteals = 0;
+      document.addEventListener('focusout', (e) => {
+        if (e.relatedTarget !== null && !dlg.contains(e.relatedTarget)) {
+          setTimeout(() => { window.asyncSteals++; keep.focus(); }, 10);
+        }
+      }, { signal });
+      const mo = new MutationObserver((records) => {
+        if (document.activeElement !== document.body) return;
+        if (records.some(r => r.removedNodes.length > 0)) { window.moSteals++; keep.focus(); }
+      });
+      mo.observe(dlg, { childList: true, subtree: true });
+      signal.addEventListener('abort', () => mo.disconnect());
+      keep.focus();
+    })()`);
+    await m.mouse('#radixTarget');
+    await m.checkFocus3('paInput');
+    await m.js('document.getElementById("radixRemovable")?.remove(); void 0');
+    await m.checkFocus3('paInput');
+    assert.equal(await m.js('window.asyncSteals'), 0);
+    assert.equal(await m.js('window.moSteals'), 0);
+    await m.specialKey('Escape', 'Escape', 27);
+    await until(() => m.ui('$("#paComposer").hidden'));
+    // Boundary C honest contrast: container-level focusout + rAF still receives focusout (proving Option B preserves container focusout)
+    await m.js(`(() => {
+      const signal = window.resetModal();
+      const dlg = document.getElementById('radixDialog');
+      const keep = document.getElementById('radixKeep');
+      window.containerFocusOutSeen = 0;
+      dlg.addEventListener('focusout', () => { window.containerFocusOutSeen++; }, { signal });
+      keep.focus();
+    })()`);
+    await m.mouse('#radixTarget');
+    await until(() => m.js('window.containerFocusOutSeen >= 1'));
+    await m.specialKey('Escape', 'Escape', 27);
+    await until(() => m.ui('$("#paComposer").hidden'));
+    console.log('T10 async setTimeout, MutationObserver and Boundary C contrast passed');
+
+    // T11: Real wheel scrolling (react-remove-scroll) & touch interaction
+    // Populate 18 notes in current tab session so #paList overflows vertically
+    await next.js(`(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const sessKey = 'ec_session_' + tab.id;
+      const cur = (await chrome.storage.session.get(sessKey))[sessKey] || [];
+      const base = cur[0];
+      const extra = [];
+      for (let i = 0; i < 18; i++) {
+        extra.push({ ...base, id: 'scroll_note_' + i, text: 'Scrollable note #' + i + ' with enough text to overflow the list' });
+      }
+      await chrome.storage.session.set({ [sessKey]: [...cur, ...extra] });
+    })()`);
+    await m.uiMouse('#paBtnClose');
+    await until(() => m.js('!document.querySelector("[data-pageai-host]")'));
+    await m.mount();
+    await until(() => m.ui('$("#paList").scrollHeight > $("#paList").clientHeight + 80'));
+    await m.js(`(() => {
+      const signal = window.resetModal();
+      const dlg = document.getElementById('radixDialog');
+      window.wheelBlocked = 0;
+      window.touchMoveBlocked = 0;
+      window.touchStartHit = 0;
+      window.capTouchStart = 0;
+      window.capTouchEnd = 0;
+      document.addEventListener('wheel', (e) => {
+        if (!dlg.contains(e.target)) { window.wheelBlocked++; e.preventDefault(); }
+      }, { signal, passive: false });
+      document.addEventListener('touchmove', (e) => {
+        if (!dlg.contains(e.target)) { window.touchMoveBlocked++; e.preventDefault(); }
+      }, { signal, passive: false });
+      document.addEventListener('touchstart', (e) => {
+        if (!dlg.contains(e.target)) window.touchStartHit++;
+      }, { signal, passive: false });
+      document.addEventListener('touchstart', (e) => {
+        if (!dlg.contains(e.target)) window.capTouchStart++;
+      }, { signal, capture: true });
+      document.addEventListener('touchend', (e) => {
+        if (!dlg.contains(e.target)) window.capTouchEnd++;
+      }, { signal, capture: true });
+      window.scrollTo(0, 0);
+    })()`);
+    // Self-proof: wheel over host page triggers react-remove-scroll lock
+    await m.runCommand('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 10, y: 600, deltaX: 0, deltaY: 120 });
+    await until(() => m.js('window.wheelBlocked >= 1'));
+    await m.js('window.wheelBlocked = 0; window.scrollTo(0, 0); void 0');
+    assert.equal(await m.ui('$("#paList").scrollTop'), 0);
+    await m.uiWheel('#paList', 320);
+    await until(() => m.ui('$("#paList").scrollTop > 0'));
+    assert.equal(await m.js('window.wheelBlocked'), 0);
+    assert.equal(await m.js('window.scrollY'), 0);
+    await m.uiTouch('#paList', -80);
+    assert.equal(await m.js('window.touchStartHit'), 0);
+    assert.equal(await m.js('window.touchMoveBlocked'), 0);
+    assert.equal(await m.js('window.capTouchStart'), 0);
+    assert.equal(await m.js('window.capTouchEnd'), 0);
+    console.log('T11 real wheel scrolling and touch isolation passed');
+    await call('Target.closeTarget', { targetId: m.targetId });
+  }
+
+  // T4: Registration order (Order A: modal first -> extension second; Order B: extension first -> window capture focus trap second)
+  {
+    const o = await page(url, { autoMount: false });
+    await o.js(`(() => {
+      const dlg = document.createElement('div');
+      dlg.id = 'orderDialog';
+      dlg.style.cssText = 'position:fixed;left:40px;top:40px;width:360px;padding:16px;background:#fff;border:1px solid #333;z-index:9999;';
+      dlg.innerHTML = '<button id="orderKeep" type="button">OrderKeep</button><button id="orderTarget" type="button">OrderTarget</button>';
+      document.body.appendChild(dlg);
+      window.orderSteals = 0;
+      const keep = document.getElementById('orderKeep');
+      document.addEventListener('focusin', (e) => { if (!dlg.contains(e.target)) { window.orderSteals++; keep.focus(); } }, true);
+      document.addEventListener('focusout', (e) => { if (e.relatedTarget && !dlg.contains(e.relatedTarget)) { window.orderSteals++; keep.focus(); } });
+      document.addEventListener('focus', (e) => { if (!dlg.contains(e.target)) { window.orderSteals++; keep.focus(); } }, true);
+      keep.focus();
+    })()`);
+    // Order A: modal opened FIRST -> mount extension SECOND
+    await o.mount();
+    await o.js('window.orderSteals = 0; document.getElementById("orderKeep").focus(); void 0');
+    const beforeOA = (await activeState()).tabNotes.length;
+    await o.mouse('#orderTarget');
+    await o.checkFocus3('paInput');
+    await o.typeText('order-a-ok');
+    await o.uiMouse('#paSaveBtn');
+    await until(async () => (await activeState()).tabNotes.length === beforeOA + 1);
+    assert.equal(await o.js('window.orderSteals'), 0);
+    // Order B: extension ALREADY mounted -> register later window capture focus trap
+    await o.js(`(() => {
+      const dlg = document.getElementById('orderDialog');
+      const keep = document.getElementById('orderKeep');
+      window.winFocusSteals = 0;
+      window.addEventListener('focus', (e) => {
+        if (e.target instanceof Element && !dlg.contains(e.target)) { window.winFocusSteals++; keep.focus(); }
+      }, true);
+      keep.focus();
+    })()`);
+    const beforeOB = (await activeState()).tabNotes.length;
+    await o.mouse('#orderTarget');
+    await o.checkFocus3('paInput');
+    await o.typeText('order-b-ok');
+    await o.uiMouse('#paSaveBtn');
+    await until(async () => (await activeState()).tabNotes.length === beforeOB + 1);
+    assert.equal(await o.js('window.winFocusSteals'), 0);
+    await call('Target.closeTarget', { targetId: o.targetId });
+    console.log('T4 both registration orders (modal-first and extension-first) passed');
+  }
+
+  // T12: 3 consecutive mount/unmount cycles with 3-stage ISOLATED World listener baseline (window + documentElement + hostEl)
+  {
+    const c = await page(url, { autoMount: false });
+    const baseMainWin = await c.listenerCounts('window');
+    const baseMainHtml = await c.listenerCounts('document.documentElement');
+    // Before first action click (activeTab not yet granted), extension ISOLATED World does not exist -> baseline is {}
+    assert.equal(c.extContextId(), undefined, 'pre-mount ISOLATED World must not exist');
+    const expectedWinTypes = [
+      'mousemove', 'click', 'pointerdown', 'mousedown', 'pointerup', 'mouseup',
+      'touchstart', 'touchend', 'focusin', 'focusout', 'focus',
+      'keydown', 'keypress', 'keyup', 'scroll', 'resize', 'hashchange', 'popstate', 'blur'
+    ];
+    let extCtxId;
+    for (let round = 1; round <= 3; round++) {
+      const preWin = extCtxId ? await c.listenerCounts('window', extCtxId) : {};
+      const preHtml = extCtxId ? await c.listenerCounts('document.documentElement', extCtxId) : {};
+      assert.deepEqual(preWin, {}, `round ${round} pre-mount ISOLATED window baseline`);
+      assert.deepEqual(preHtml, {}, `round ${round} pre-mount ISOLATED html baseline`);
+      await c.mount();
+      extCtxId = await until(() => c.extContextId());
+      const mountedWin = await c.listenerCounts('window', extCtxId);
+      const mountedHtml = await c.listenerCounts('document.documentElement', extCtxId);
+      for (const type of expectedWinTypes) {
+        assert.equal(mountedWin[type], (preWin[type] || 0) + 1, `round ${round} mounted ISOLATED window.${type}`);
+      }
+      assert.equal(mountedHtml.focusout, (preHtml.focusout || 0) + 1, `round ${round} mounted ISOLATED html.focusout`);
+      const hostHandle = (await c.runCommand('Runtime.evaluate', { expression: 'document.querySelector("[data-pageai-host]")' })).result.objectId;
+      const hostListeners = async () => (await c.runCommand('DOMDebugger.getEventListeners', { objectId: hostHandle })).listeners;
+      assert.ok((await hostListeners()).some((item) => item.type.startsWith('__pa_p_')), `round ${round} probe listener`);
+      await c.mouse('#hero');
+      await c.checkFocus3('paInput');
+      await c.typeText('r' + round);
+      await c.specialKey('Escape', 'Escape', 27);
+      await until(() => c.ui('$("#paComposer").hidden'));
+      await c.uiMouse('#paBtnClose');
+      await until(() => c.js('!document.querySelector("[data-pageai-host]")'));
+      assert.equal((await hostListeners()).length, 0, `round ${round} detached hostEl listeners`);
+      await c.runCommand('Runtime.releaseObject', { objectId: hostHandle });
+      const afterWin = await c.listenerCounts('window', extCtxId);
+      const afterHtml = await c.listenerCounts('document.documentElement', extCtxId);
+      assert.deepEqual(afterWin, preWin, `round ${round} ISOLATED window listeners restored to baseline`);
+      assert.deepEqual(afterHtml, preHtml, `round ${round} ISOLATED html listeners restored to baseline`);
+      assert.deepEqual(await c.listenerCounts('window'), baseMainWin, `round ${round} MAIN window listeners unchanged`);
+      assert.deepEqual(await c.listenerCounts('document.documentElement'), baseMainHtml, `round ${round} MAIN html listeners unchanged`);
+      const isoClean = await next.js(`(async () => {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const [frame] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => [
+            chrome.runtime.onMessage.hasListeners(),
+            chrome.storage.onChanged.hasListeners(),
+            !!globalThis.__PAGEAI__?.close
+          ]
+        });
+        return frame.result;
+      })()`);
+      assert.deepEqual(isoClean, [false, false, false], `round ${round} ISOLATED world clean`);
+    }
+    await call('Target.closeTarget', { targetId: c.targetId });
+    console.log('T12 3 consecutive mount/unmount cycles with 3-stage ISOLATED World baseline passed');
+  }
+
   assert.deepEqual(exceptions, []);
 } finally {
   server.close();

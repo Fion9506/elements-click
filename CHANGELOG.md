@@ -4,6 +4,16 @@ All notable changes to **元点 (Elements Click)** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-24
+
+### Fixed
+- **Radix UI / JS Focus-Trap Modal Compatibility**: Fixed inability to type inside the Elements Click note composer (`#paInput`) when annotating elements inside Radix UI / shadcn/ui (`FocusScope` + `DismissableLayer` + `react-remove-scroll`), MUI `Modal`/`FocusTrap`, Ant Design (`@rc-component/dialog`), `focus-trap`, and WAI-ARIA `document` capture focus-trap modals.
+  - Isolated extension-owned `focusin`/`focusout`/`focus` events at `window` capture and stopped host→extension `focusout` at `document.documentElement` bubble so host native `blur` and React 17–19 root-delegated `onBlur` form auto-save/validation remain 100% intact.
+  - Hardened `pointerdown`/`mousedown`/`pointerup`/`mouseup` and passive `touchstart`/`touchend` isolation for the extension host across both Pick and Interact modes without calling `preventDefault()`, keeping dialogs open while preserving native `<textarea>`, `<select>`, `<label>` checkbox, and `#paScopeShortcut`/`#paExportSubdir` interactions.
+  - Added passive `wheel`/`touchmove` isolation on the Shadow DOM root so `react-remove-scroll` does not freeze scrolling inside the annotation drawer while incurring zero overhead during host page scrolling.
+  - Changed `Ctrl+Enter` / `Cmd+Enter` save shortcuts in the note composer and Prompt editor to invoke `commitComposer()` and `savePrompt('save')` directly (preserving repeat, IME, saving, and disabled guards), keeping keyboard save working even under strict `focus-trap` `document` capture `click` locks.
+- **Expanded Chrome E2E Regression Suite (`tests/browser.mjs`)**: Added 12 real-CDP test groups (T1–T12) covering host `blur`/React `focusout` data integrity, isolated & combined Radix `FocusScope`/`DismissableLayer`, strict `focus-trap` `Ctrl+Enter`, registration order, expanded/collapsed composer reparenting, native `<textarea>` drag-selection, `<select>`/`<label>` checkbox, `#paScopeShortcut` dual focus paths, `#paExportSubdir` native blur save, all 6 `PAGE_NAV_KEYS`, real wheel/touch scroll isolation, and 3 consecutive mount/unmount cycles with 3-stage ISOLATED World listener baseline verification.
+
 ## [1.0.0] - 2026-12-16
 
 ### Added

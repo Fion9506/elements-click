@@ -1770,11 +1770,40 @@
     });
   }
 
+  function enterShortcutRecording() {
+    if (!active || !settingsOpen || !dom.scopeShortcut?.isConnected) return;
+    dom.scopeShortcut.classList.add('is-recording');
+    dom.scopeShortcut.value = tr().shortcutRecording;
+  }
+
+  function onFocusGuard(e) {
+    if (!active || !hostEl || e.target !== hostEl) return;
+    e.stopImmediatePropagation();
+    if (e.type === 'focus' && shadowRoot?.activeElement === dom.scopeShortcut) {
+      enterShortcutRecording();
+    }
+  }
+
+  function onRootFocusOut(e) {
+    if (!active || !hostEl) return;
+    if (e.target !== hostEl && e.relatedTarget === hostEl) {
+      e.stopPropagation();
+    }
+  }
+
   function blockPagePointer(e) {
-    if (!pickMode || e.altKey || e.button !== 0 || e.target === hostEl ||
+    if (e.target === hostEl) {
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (!pickMode || e.altKey || e.button !== 0 ||
         e.target === document.body || e.target === document.documentElement || locator.isIgnoredElement(e.target)) return;
     e.stopImmediatePropagation();
     if (e.type === 'mousedown') e.preventDefault();
+  }
+
+  function onHostTouchGuard(e) {
+    if (e.target === hostEl) e.stopImmediatePropagation();
   }
 
   function onDocumentClick(e) {
@@ -1907,9 +1936,14 @@
         unmount();
       }
     } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-      if (focus === dom.input || dom.promptEditor.contains(focus)) {
+      if (focus === dom.input) {
         e.preventDefault();
-        if (!e.repeat) (focus === dom.input ? dom.saveBtn : dom.promptSaveBtn).click();
+        if (!e.repeat && !saving && !dom.saveBtn?.disabled) commitComposer();
+      } else if (dom.promptEditor?.contains(focus)) {
+        e.preventDefault();
+        if (!e.repeat && promptDraft && !promptDraft.saving && !dom.promptSaveBtn?.disabled) {
+          savePrompt('save');
+        }
       }
     }
   }
@@ -1979,10 +2013,7 @@
       }
     });
 
-    listen(dom.scopeShortcut, 'focus', () => {
-      dom.scopeShortcut.classList.add('is-recording');
-      dom.scopeShortcut.value = tr().shortcutRecording;
-    });
+    listen(dom.scopeShortcut, 'focus', enterShortcutRecording);
     listen(dom.scopeShortcut, 'blur', () => {
       dom.scopeShortcut.classList.remove('is-recording');
       dom.scopeShortcut.value = settings.scopeShortcut || tr().shortcutDisabled;
@@ -2512,9 +2543,19 @@
     for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
       window.addEventListener(type, blockPagePointer, capture);
     }
+    for (const type of ['touchstart', 'touchend']) {
+      window.addEventListener(type, onHostTouchGuard, { ...capture, passive: true });
+    }
+    for (const type of ['focusin', 'focusout', 'focus']) {
+      window.addEventListener(type, onFocusGuard, capture);
+    }
+    document.documentElement.addEventListener('focusout', onRootFocusOut, { signal });
     for (const type of ['keydown', 'keypress', 'keyup']) window.addEventListener(type, onKey, capture);
-    for (const type of ['click', 'pointerdown', 'mousedown', 'input', 'change', 'copy', 'paste']) {
+    for (const type of ['click', 'input', 'change', 'copy', 'paste']) {
       shadowRoot.addEventListener(type, (e) => e.stopPropagation(), { signal });
+    }
+    for (const type of ['wheel', 'touchmove']) {
+      shadowRoot.addEventListener(type, (e) => e.stopPropagation(), { signal, passive: true });
     }
     window.addEventListener('scroll', onViewportChange, { ...capture, passive: true });
     window.addEventListener('resize', onViewportChange, { signal });
